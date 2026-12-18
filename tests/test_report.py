@@ -334,3 +334,55 @@ def test_scorp_benefits_tieout_excludes_gusto_cash_payroll_and_tracks_unsplit(
         assert "Unsplit Employer Benefits (Bank): $2522.29" in text
     finally:
         db.close()
+
+
+def test_scorp_benefits_tieout_counts_imputed_part_of_a_cash_wage_run(tmp_path: Path) -> None:
+    _cfg, db = _setup_workspace(tmp_path)
+    try:
+        cobra = Money(252229)
+        cobra_col = "salesforce cobra | s-corporation owner's medical insurance"
+        row = {
+            "gross earnings": "19322.29",
+            f"{cobra_col} (company contribution)": "2522.29",
+            f"{cobra_col} (imputed)": "2522.29",
+            "net pay": "15514.80",
+        }
+        db.upsert_gusto_payroll_runs(
+            [
+                GustoPayrollRun(
+                    fingerprint="fp-mixed",
+                    check_date="2026-12-16",
+                    pay_period_start="2026-11-01",
+                    pay_period_end="2026-12-01",
+                    run_type="off_cycle",
+                    gross_wages=Money(1932229),
+                    reimbursements=ZERO,
+                    employee_taxes=Money(128520),
+                    employer_taxes=Money(128520),
+                    employee_benefits=ZERO,
+                    employer_benefits=cobra,
+                    net_pay=Money(1551480),
+                    employee_count=1,
+                    raw={"rows": [row], "non_cash_imputed_benefits": False},
+                )
+            ]
+        )
+        _add_staged_bank_tx(
+            db,
+            idx=1,
+            tx_date="2026-12-09",
+            account_key="grasshopper_checking",
+            direction="WITHDRAWAL",
+            amount=cobra,
+            description="INSPIRAFINANCIAL T7020884-E",
+            target_account="officer_health_insurance",
+            category_rule="Officer / Shareholder Health Insurance (COBRA)",
+        )
+
+        tie = build_report(db)["scorp_benefits_tieout"]
+        assert tie["imputed_run_count"] == 1
+        assert tie["gusto_health_insurance"] == "2522.29"
+        assert tie["bank_health_insurance"] == "2522.29"
+        assert tie["in_balance"] is True
+    finally:
+        db.close()

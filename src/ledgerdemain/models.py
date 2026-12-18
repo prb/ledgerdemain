@@ -153,6 +153,23 @@ class GustoPayrollRun:
         return self.net_pay + self.reimbursements
 
     @property
+    def imputed_benefits(self) -> Money:
+        """Non-cash benefits in gross wages, from the journal's ``(imputed)`` columns."""
+        total = ZERO
+        for row in self.raw.get("rows") or []:
+            if not isinstance(row, dict):
+                continue
+            for col, cell_val in row.items():
+                if isinstance(col, str) and col.lower().endswith("(imputed)") and cell_val:
+                    total += parse_money(cell_val, ZERO)
+        return total
+
+    @property
+    def cash_wages(self) -> Money:
+        """Gross wages paid in cash: gross less imputed benefits."""
+        return self.gross_wages - self.imputed_benefits
+
+    @property
     def total_tax_debit(self) -> Money:
         """Combined employee + employer tax debit pulled by Gusto."""
         return self.employee_taxes + self.employer_taxes

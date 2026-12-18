@@ -471,3 +471,50 @@ def test_unresolvable_account_of_an_unfinished_transaction_still_blocks_planning
             planner.build_plan()
 
         assert exc_info.value.account_keys == ["shareholder_loan"]
+
+
+def test_gusto_net_pay_excludes_imputed_benefits_from_wages(tmp_path: Path) -> None:
+    cfg = make_test_config(tmp_path)
+    rules = load_rules(cfg.general.rules_path)
+    cobra_col = "salesforce cobra | s-corporation owner's medical insurance"
+    row = {
+        "gross earnings": "19322.29",
+        f"{cobra_col} (company contribution)": "2522.29",
+        f"{cobra_col} (imputed)": "2522.29",
+        "net pay": "15514.80",
+    }
+    with LedgerDB(cfg.general.db_path) as db:
+        db.init_schema()
+        db.upsert_gusto_payroll_runs(
+            [
+                GustoPayrollRun(
+                    fingerprint="g-mixed",
+                    check_date="2026-12-16",
+                    pay_period_start="2026-11-01",
+                    pay_period_end="2026-12-01",
+                    run_type="off_cycle",
+                    gross_wages=Money.parse("19322.29"),
+                    reimbursements=ZERO,
+                    employee_taxes=Money.parse("1285.20"),
+                    employer_taxes=Money.parse("1285.20"),
+                    employee_benefits=ZERO,
+                    employer_benefits=Money.parse("2522.29"),
+                    net_pay=Money.parse("15514.80"),
+                    raw={"rows": [row], "non_cash_imputed_benefits": False},
+                )
+            ]
+        )
+        db.upsert_bank_transactions(
+            [
+                _tx("grasshopper", "2026-12-15", "GUSTO NET 261215", "15514.80", "WITHDRAWAL", "n"),
+                _tx("grasshopper", "2026-12-15", "GUSTO TAX 261215", "2570.40", "WITHDRAWAL", "t"),
+            ]
+        )
+        Reconciler(db, cfg).reconcile_all(confirm_high_confidence=True)
+        summary = Planner(db, cfg, Categorizer(rules)).build_plan()
+
+        assert summary.staged_transactions == 2
+        net = next(t for t in db.list_staged_transactions() if t.anchor_amount.cents == 1551480)
+        assert net.status == "staged"
+        wages = next(li for li in net.line_items if li.account_key == "payroll_gross_wages")
+        assert wages.amount == Money.parse("16800.00")

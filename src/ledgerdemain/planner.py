@@ -362,10 +362,10 @@ class Planner:
                 )
             )
         elif match.match_type == "gusto_net_pay":
-            if run.gross_wages > ZERO:
+            if run.cash_wages > ZERO:
                 line_items.append(
                     self._make_line(
-                        "payroll_gross_wages", run.gross_wages, "INCREASE", "Gross wages"
+                        "payroll_gross_wages", run.cash_wages, "INCREASE", "Gross wages"
                     )
                 )
             if run.reimbursements > ZERO:
@@ -434,10 +434,10 @@ class Planner:
                     )
                 )
         elif match.match_type == "gusto_combined":
-            if run.gross_wages > ZERO:
+            if run.cash_wages > ZERO:
                 line_items.append(
                     self._make_line(
-                        "payroll_gross_wages", run.gross_wages, "INCREASE", "Gross wages"
+                        "payroll_gross_wages", run.cash_wages, "INCREASE", "Gross wages"
                     )
                 )
             if run.reimbursements > ZERO:

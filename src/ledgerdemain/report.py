@@ -16,14 +16,24 @@ _HSA_COL_RE = re.compile(r"\bhsa\b")
 def _classify_imputed_gusto_benefits(
     runs: list[GustoPayrollRun],
 ) -> tuple[int, Money, Money, Money]:
-    """Return (imputed_run_count, health_insurance, hsa, other) from Gusto non-cash runs."""
+    """Return (imputed_run_count, health_insurance, hsa, other) from Gusto imputed benefits.
+
+    A non-cash run is all imputed, so its company contributions are classified. A run
+    that also pays cash wages contributes only its ``(imputed)`` columns.
+    """
     imputed_count = 0
     gusto_health = ZERO
     gusto_hsa = ZERO
     gusto_other = ZERO
 
     for run in runs:
-        if run.run_type == "contractor" or not bool(run.raw.get("non_cash_imputed_benefits")):
+        if run.run_type == "contractor":
+            continue
+        if bool(run.raw.get("non_cash_imputed_benefits")):
+            suffixes: tuple[str, ...] = ("(company contribution)", "(employer contribution)")
+        elif run.imputed_benefits > ZERO:
+            suffixes = ("(imputed)",)
+        else:
             continue
         imputed_count += 1
         rows = run.raw.get("rows")
@@ -36,10 +46,7 @@ def _classify_imputed_gusto_benefits(
                     if not isinstance(col, str) or not cell_val:
                         continue
                     col_lower = col.lower()
-                    if not (
-                        col_lower.endswith("(company contribution)")
-                        or col_lower.endswith("(employer contribution)")
-                    ):
+                    if not col_lower.endswith(suffixes):
                         continue
                     amt = parse_money(cell_val, ZERO)
                     if amt == ZERO:
